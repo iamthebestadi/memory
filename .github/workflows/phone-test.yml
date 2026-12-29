@@ -1,0 +1,49 @@
+# Starts a virtual Android phone, opens every screen and saves pictures of them.
+name: Test on a virtual phone
+on:
+  push:
+    branches:
+      - 'claude/**'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  phone:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix: { api: [30, 34] }
+    steps:
+      # This repository uses SHA-256 commits, which actions/checkout@v4 cannot fetch, so git does it directly.
+      - name: Checkout repository
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          AUTH=$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)
+          echo "::add-mask::$AUTH"
+          git -c http.extraheader="AUTHORIZATION: basic $AUTH" clone --depth 1 --branch "$GITHUB_REF_NAME" "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" .
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Speed up the virtual phone
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - run: chmod +x gradlew
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          arch: x86_64
+          target: google_apis
+          profile: pixel_5
+          disable-animations: true
+          script: ./gradlew connectedDebugAndroidTest --stacktrace; R=$?; mkdir -p pictures; adb pull /data/local/tmp/memory pictures || true; adb logcat -d -t 3000 > pictures/log.txt || true; exit $R
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: phone-test-android-api-${{ matrix.api }}
+          path: |
+            pictures/**
+            app/build/reports/androidTests/**
+          if-no-files-found: ignore

@@ -1,0 +1,14 @@
+# Private: never upload these
+keystore.properties
+*.jks
+*.keystore
+*.b64
+# Made by the build
+.gradle/
+build/
+local.properties
+.idea/
+.kotlin/
+*.iml
+*.apk
+.DS_Store
